@@ -1,18 +1,38 @@
 $ErrorActionPreference = 'Stop'
-$arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+$arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 switch ($arch) {
-    'X64'   { $asset = 'platformctl-windows-amd64.exe'; $sha = 'cfc0395cdf4e4df2fa0cb080b58fcea03025d1d9513f810f3d86cb36aa29cd7f' }
-    'Arm64' { $asset = 'platformctl-windows-arm64.exe'; $sha = 'd4a6c584c840631dd75857927983ce6aab38467bde9e73737be58dce50750fe4' }
+    'X64'   { $asset = 'platformctl-windows-amd64.exe' }
+    'Arm64' { $asset = 'platformctl-windows-arm64.exe' }
     default { throw "Unsupported architecture: $arch" }
 }
+$tag = $env:PLATFORMCTL_VERSION
+if (-not $tag) {
+    $tag = (Invoke-RestMethod 'https://api.github.com/repos/eliteprox/hickory-platformctl/releases/latest').tag_name
+}
+if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag' }
+$base = "https://github.com/eliteprox/hickory-platformctl/releases/download/$tag"
+$manifest = (Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS").Content
+if ($manifest -is [byte[]]) { $manifest = [Text.Encoding]::UTF8.GetString($manifest) }
+$pattern = '(?m)^([a-f0-9]{64})\s+' + [regex]::Escape($asset) + '\r?$'
+$entries = [regex]::Matches($manifest, $pattern)
+if ($entries.Count -ne 1) { throw 'Missing or ambiguous release checksum' }
+$expected = $entries[0].Groups[1].Value
 $bin = Join-Path $env:LOCALAPPDATA 'Hickory/bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
+$target = Join-Path $bin 'platformctl.exe'
+if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target).Hash -eq $expected) {
+    Write-Output $target
+    return
+}
 $tmp = Join-Path $bin ([guid]::NewGuid().ToString() + '.tmp')
 try {
-    Invoke-WebRequest -UseBasicParsing "https://github.com/eliteprox/hickory-platformctl/releases/download/v0.1.0/$asset" -OutFile $tmp
-    if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $sha) { throw 'Checksum mismatch' }
-    Move-Item -Force -LiteralPath $tmp -Destination (Join-Path $bin 'platformctl.exe')
+    Invoke-WebRequest -UseBasicParsing "$base/$asset" -OutFile $tmp
+    if ((Get-FileHash -LiteralPath $tmp).Hash -ne $expected) { throw 'Checksum mismatch' }
+    if (Test-Path -LiteralPath $target) {
+        [IO.File]::Replace($tmp, $target, ($tmp + '.prev'))
+        Remove-Item -LiteralPath ($tmp + '.prev')
+    } else { [IO.File]::Move($tmp, $target) }
 } finally {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
 }
-Write-Output (Join-Path $bin 'platformctl.exe')
+Write-Output $target

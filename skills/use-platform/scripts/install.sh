@@ -1,22 +1,39 @@
 #!/bin/sh
 set -eu
-(
-  set -eu
-  case "$(uname -s)/$(uname -m)" in
-    Linux/x86_64) asset=platformctl-linux-amd64; sha=13cac4eaa32ed17206541758f8bfd6cbc55c6b8c0cfe46fdbee08c107189b73e ;;
-    Linux/aarch64|Linux/arm64) asset=platformctl-linux-arm64; sha=e9562a97d7b93178f3b027987a17f059c2aeaff825c8c76ecb3783eae5a3b458 ;;
-    Darwin/x86_64) asset=platformctl-darwin-amd64; sha=b638cfe10d04903a6f08a8ac2457dd7bfe3bcdcc88e84dbc6b06f049dc1f46a5 ;;
-    Darwin/arm64) asset=platformctl-darwin-arm64; sha=2fd5f04f221c03e5d9e3c44b38984ccbc171357bd96a888aaf2af5f44e0b774f ;;
-    *) echo "Unsupported platform: $(uname -sm)" >&2; exit 1 ;;
-  esac
-  bin="$HOME/.local/bin"
-  mkdir -p "$bin"
-  tmp=$(mktemp "$bin/.platformctl.XXXXXXXX")
-  trap 'rm -f "$tmp"' EXIT
-  curl -fsSL "https://github.com/eliteprox/hickory-platformctl/releases/download/v0.1.0/$asset" -o "$tmp"
-  if command -v sha256sum >/dev/null; then actual=$(sha256sum "$tmp"); else actual=$(shasum -a 256 "$tmp"); fi
-  [ "${actual%% *}" = "$sha" ] || { echo "Checksum mismatch" >&2; exit 1; }
-  chmod 755 "$tmp"
-  mv -f "$tmp" "$bin/platformctl"
-)
-printf "%s\n" "$HOME/.local/bin/platformctl"
+
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64) asset=platformctl-linux-amd64 ;;
+  Linux/aarch64|Linux/arm64) asset=platformctl-linux-arm64 ;;
+  Darwin/x86_64) asset=platformctl-darwin-amd64 ;;
+  Darwin/arm64) asset=platformctl-darwin-arm64 ;;
+  *) echo "Unsupported platform: $(uname -sm)" >&2; exit 1 ;;
+esac
+
+repo=https://github.com/eliteprox/hickory-platformctl
+tag=${PLATFORMCTL_VERSION:-}
+if [ -z "$tag" ]; then
+  url=$(curl -fsSLI --retry 2 -o /dev/null -w '%{url_effective}' "$repo/releases/latest")
+  tag=${url##*/}
+fi
+printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Invalid release tag" >&2; exit 1; }
+base="$repo/releases/download/$tag"
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+tmp=$(mktemp -d "$bin/.platformctl.XXXXXXXX")
+trap 'rm -f "$tmp/SHA256SUMS" "$tmp/client"; rmdir "$tmp"' EXIT
+curl -fsSL --retry 2 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+expected=$(awk -v name="$asset" '$2 == name {print $1}' "$tmp/SHA256SUMS")
+[ "${#expected}" -eq 64 ] && printf '%s\n' "$expected" | grep -Eq '^[a-f0-9]{64}$' || { echo "Invalid release checksum" >&2; exit 1; }
+hash() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi
+}
+if [ -x "$bin/platformctl" ]; then
+  current=$(hash "$bin/platformctl")
+  if [ "${current%% *}" = "$expected" ]; then printf '%s\n' "$bin/platformctl"; exit 0; fi
+fi
+curl -fsSL --retry 2 "$base/$asset" -o "$tmp/client"
+actual=$(hash "$tmp/client")
+[ "${actual%% *}" = "$expected" ] || { echo "Checksum mismatch" >&2; exit 1; }
+chmod 755 "$tmp/client"
+mv -f "$tmp/client" "$bin/platformctl"
+printf '%s\n' "$bin/platformctl"
