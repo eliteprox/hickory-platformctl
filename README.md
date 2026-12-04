@@ -8,7 +8,7 @@ npx skills add eliteprox/hickory-platformctl --skill use-platform --agent cursor
 
 Open a fresh Cursor chat and ask `/use-platform show my Hickory projects`. The skill checks the latest stable release when it starts a Hickory task and uses the checksum-verified client under your user account. Interactive sessions use `platformctl login`. For a project-only skill installation, omit `--global`.
 
-[Skill and bundled installers](skills/use-platform/SKILL.md) Â· [CLI releases](https://github.com/eliteprox/hickory-platformctl/releases)
+[Skill and bundled installers](skills/use-platform/SKILL.md) · [CLI releases](https://github.com/eliteprox/hickory-platformctl/releases)
 
 ## Update an installed client
 
@@ -19,6 +19,10 @@ client=$(sh "$HOME/.agents/skills/use-platform/scripts/install.sh") && "$client"
 ```
 
 On Windows run the skill's `scripts/install.ps1` and invoke the path it prints. Set `PLATFORMCTL_VERSION=v0.1.1` to select a specific release. Re-run the skill installation command above once to upgrade a skill that still pins v0.1.0.
+
+## Cloudflare domains
+
+Use `platformctl cloudflare login` with Cloudflare's `cloudflared` installed. For a hostname assigned to a serving platform environment, run `platformctl cloudflare deploy HOST --project PROJECT --env ENV`. When migrating an existing CNAME, pass its current target with `--replace-target`. The client checks the tunnel and release before moving DNS. The worker automatically disables direct ingress after every attached Cloudflare name verifies. Select `domain ingress public` for an explicit public override, or `domain ingress auto` to resume automatic cutover.
 
 ## Publish a client release
 
